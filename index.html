@@ -14,10 +14,10 @@
 html,body{height:100%;margin:0}
 body{font:13px/1.5 -apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Malgun Gothic","Noto Sans KR",sans-serif;background:var(--bg);color:var(--text)}
 button{font:inherit;color:inherit;cursor:pointer}
-.hub{display:grid;grid-template-columns:220px minmax(0,1fr);height:100vh}
-.lnb{display:flex;flex-direction:column;min-width:0;min-height:0;background:#333333;color:#ffffff}
+.hub{display:grid;grid-template-columns:var(--lnb-w,220px) minmax(0,1fr);height:100vh}
+.lnb{position:relative;display:flex;flex-direction:column;min-width:0;min-height:0;background:#333333;color:#ffffff}
 .hd{display:flex;align-items:center;gap:6px;padding:12px 10px 8px 14px}
-.hd b{flex:1;font-weight:600;font-size:21px;color:#ffffff}
+.hd b{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:600;font-size:21px;color:#ffffff}
 .badge{font-size:11px;color:#ffffff;border:1px solid rgba(255,255,255,.35);border-radius:999px;padding:0 7px}
 .ib{display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;border:0;background:transparent;border-radius:6px;color:inherit;padding:0}
 .ib svg{width:16px;height:16px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
@@ -39,6 +39,12 @@ button{font:inherit;color:inherit;cursor:pointer}
 .it:hover .ib,.it.on .ib{visibility:visible}
 .it.on .ib:hover{background:rgba(255,255,255,.22)}
 .none{padding:12px 10px;color:rgba(255,255,255,.65)}
+.rz{position:absolute;top:0;bottom:0;right:-5px;width:10px;cursor:col-resize;z-index:5;touch-action:none;outline:0}
+.rz::before{content:'';position:absolute;top:0;bottom:0;left:4px;width:2px;background:var(--focus);opacity:0;transition:opacity .12s}
+.rz::after{content:'';position:absolute;top:50%;left:1px;width:8px;height:44px;margin-top:-22px;border-radius:4px;background:var(--focus);opacity:0;transition:opacity .12s}
+.rz:hover::before,.rz:hover::after,.rz:focus::before,.rz:focus::after,.hub.resizing .rz::before,.hub.resizing .rz::after{opacity:1}
+.hub.resizing{cursor:col-resize;user-select:none}
+.hub.resizing .stage iframe{pointer-events:none}
 .stage{position:relative;min-width:0;min-height:0;background:var(--bg)}
 .stage iframe{position:absolute;inset:0;width:100%;height:100%;border:0;background:#fff}
 .loading{position:absolute;inset:0;z-index:2;display:none;flex-direction:column;align-items:center;justify-content:center;gap:12px;background:var(--bg);color:var(--text3)}
@@ -76,7 +82,7 @@ input.url{color:var(--url)}
 .pf{display:flex;align-items:center;justify-content:flex-end;gap:8px;padding:14px 20px;border-top:1px solid var(--line)}
 .msg{flex:1;font-size:12px;color:var(--text3)}
 .msg.err{color:var(--danger)}
-@media (max-width:640px){.hub{grid-template-columns:170px minmax(0,1fr)}}
+@media (max-width:640px){.hub{grid-template-columns:var(--lnb-w,170px) minmax(0,1fr)}}
 </style>
 </head>
 <body>
@@ -89,6 +95,7 @@ input.url{color:var(--url)}
     </header>
     <nav class="tabs" id="tabs" aria-label="카테고리"></nav>
     <ul class="list" id="list"></ul>
+    <div class="rz" id="rz" role="separator" aria-orientation="vertical" aria-label="메뉴 너비 조절" tabindex="0"></div>
   </aside>
   <main class="stage" id="stage"><div class="empty" id="empty"></div><div class="loading" id="loading" role="status"><div class="spin"></div><span>불러오는 중…</span></div></main>
 </div>
@@ -300,6 +307,35 @@ let dragMoved = false;
   box.addEventListener('wheel', e => {
     if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) { box.scrollLeft += e.deltaY; e.preventDefault(); }
   }, { passive: false });
+})();
+
+/* LNB 너비 수동 조절: 경계를 드래그. 더블클릭하면 기본 너비, 방향키로 미세 조절 */
+(() => {
+  const hub = document.querySelector('.hub'), lnb = document.querySelector('.lnb'), rz = $('rz');
+  const DEF = 220, MIN = 160, KEY = 'maker-hub-lnb';
+  const max = () => Math.max(MIN, Math.min(520, window.innerWidth * 0.6));
+  const clamp = w => Math.round(Math.min(max(), Math.max(MIN, w)));
+  const width = () => lnb.getBoundingClientRect().width;
+  const apply = w => hub.style.setProperty('--lnb-w', w + 'px');
+  const saved = parseInt(lsGet(KEY), 10);
+  if (saved) apply(clamp(saved));
+  let drag = false, sx = 0, sw = 0;
+  rz.addEventListener('pointerdown', e => {
+    if (e.button !== 0) return;
+    drag = true; sx = e.clientX; sw = width();
+    rz.setPointerCapture(e.pointerId); hub.classList.add('resizing'); rz.focus(); e.preventDefault();
+  });
+  rz.addEventListener('pointermove', e => { if (drag) apply(clamp(sw + e.clientX - sx)); });
+  const end = () => { if (!drag) return; drag = false; hub.classList.remove('resizing'); lsSet(KEY, Math.round(width())); };
+  rz.addEventListener('pointerup', end);
+  rz.addEventListener('pointercancel', end);
+  rz.addEventListener('dblclick', () => { apply(DEF); lsSet(KEY, DEF); });
+  rz.addEventListener('keydown', e => {
+    if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+    const w = clamp(width() + (e.key === 'ArrowRight' ? 1 : -1) * (e.shiftKey ? 40 : 10));
+    apply(w); lsSet(KEY, w); e.preventDefault();
+  });
+  window.addEventListener('resize', () => { if (hub.style.getPropertyValue('--lnb-w')) apply(clamp(width())); });
 })();
 
 /* ===== 설정 팝업 ===== */
