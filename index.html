@@ -38,6 +38,7 @@ button{font:inherit;color:inherit;cursor:pointer}
 .it .ib{visibility:hidden}
 .it:hover .ib,.it.on .ib{visibility:visible}
 .it.on .ib:hover{background:rgba(255,255,255,.22)}
+.dv{flex:none;height:0;margin:6px 4px;border-top:1px dashed rgba(255,255,255,.4);list-style:none}
 .none{padding:12px 10px;color:rgba(255,255,255,.65)}
 .rz{position:absolute;top:0;bottom:0;right:-5px;width:10px;cursor:col-resize;z-index:5;touch-action:none;outline:0}
 .rz::before{content:'';position:absolute;top:0;bottom:0;left:4px;width:2px;background:var(--focus);opacity:0;transition:opacity .12s}
@@ -77,6 +78,10 @@ input.url{color:var(--url)}
 .btn:not(.pri):hover{background:#f4f2f1}
 .btn.pri{background:var(--focus);border-color:var(--focus);color:#ffffff}
 .btn.pri:hover{filter:brightness(.92)}
+.btnrow{display:flex;flex-wrap:wrap;gap:8px;align-self:flex-start}
+.dvrow{min-height:40px}
+.dvline{flex:1;display:flex;align-items:center;gap:10px;color:var(--text3);font-size:12px;font-weight:700}
+.dvline::after{content:'';flex:1;border-top:1px dashed var(--line2)}
 .btn.add{align-self:flex-start;height:40px;padding:0 21px;font-weight:700;}
 .pb>.btn.add{margin-top:20px}
 .pf{display:flex;align-items:center;justify-content:flex-end;gap:8px;padding:14px 20px;border-top:1px solid var(--line)}
@@ -218,10 +223,12 @@ async function initStore() {
 let curG = lsGet('maker-hub-g'), curT = lsGet('maker-hub-t');
 const frames = new Map();
 
+const realTools = g => g.tools.filter(t => t.type !== 'divider');
 function normalizeSelection() {
   let g = data.groups.find(x => x.id === curG) || data.groups[0];
   curG = g ? g.id : null;
-  let t = g && (g.tools.find(x => x.id === curT) || g.tools[0]);
+  const rt = g ? realTools(g) : [];
+  let t = rt.find(x => x.id === curT) || rt[0];
   curT = t ? t.id : null;
   lsSet('maker-hub-g', curG || ''); lsSet('maker-hub-t', curT || '');
 }
@@ -250,8 +257,9 @@ function renderTabs() {
 function renderList() {
   const ul = $('list'); ul.innerHTML = '';
   const g = data.groups.find(x => x.id === curG);
-  if (!g || !g.tools.length) { ul.append(el('li', { class: 'none' }, '등록된 제작 도구가 없습니다. 설정에서 추가하세요.')); return; }
+  if (!g || !realTools(g).length) { ul.append(el('li', { class: 'none' }, '등록된 제작 도구가 없습니다. 설정에서 추가하세요.')); return; }
   g.tools.forEach(t => {
+    if (t.type === 'divider') { ul.append(el('li', { class: 'dv', role: 'separator' })); return; }
     ul.append(el('li', { class: 'it' + (t.id === curT ? ' on' : ''), onclick: () => { curT = t.id; normalizeSelection(); renderList(); showTool(); } }, [
       el('span', { class: 'nm', title: t.name }, t.name),
       iconBtn(ICON.refresh, '새로고침', () => refreshTool(t)),
@@ -357,6 +365,15 @@ function renderPop() {
       iconBtn(ICON.del, '카테고리 삭제', () => { if (confirm(`'${g.name || '이름 없음'}' 카테고리와 안의 제작 도구를 모두 삭제할까요?`)) { draft.groups.splice(gi, 1); renderPop(); } }, 'del rb')
     ]));
     g.tools.forEach((t, ti) => {
+      if (t.type === 'divider') {
+        box.append(el('div', { class: 'row tool dvrow' }, [
+          el('div', { class: 'dvline' }, '구분선'),
+          iconBtn(ICON.up, '위로', () => { move(g.tools, ti, -1); renderPop(); }, 'rb'),
+          iconBtn(ICON.down, '아래로', () => { move(g.tools, ti, 1); renderPop(); }, 'rb'),
+          iconBtn(ICON.del, '구분선 삭제', () => { g.tools.splice(ti, 1); renderPop(); }, 'del rb')
+        ]));
+        return;
+      }
       box.append(el('div', { class: 'row tool' }, [
         el('input', { type: 'text', class: 'tn', value: t.name, placeholder: '메뉴명', oninput: e => { t.name = e.target.value; } }),
         el('input', { type: 'text', class: 'url', value: t.url, placeholder: 'https://...', oninput: e => { t.url = e.target.value; } }),
@@ -365,7 +382,10 @@ function renderPop() {
         iconBtn(ICON.del, '도구 삭제', () => { g.tools.splice(ti, 1); renderPop(); }, 'del rb')
       ]));
     });
-    box.append(el('button', { class: 'btn add', onclick: () => { g.tools.push({ id: uid(), name: '', url: '' }); renderPop(); } }, '+ 제작 도구 추가'));
+    box.append(el('div', { class: 'btnrow' }, [
+      el('button', { class: 'btn add', onclick: () => { g.tools.push({ id: uid(), name: '', url: '' }); renderPop(); } }, '+ 제작 도구 추가'),
+      el('button', { class: 'btn add', onclick: () => { g.tools.push({ id: uid(), type: 'divider' }); renderPop(); } }, '+ 구분선 추가')
+    ]));
     pb.append(box);
   });
   pb.append(el('button', { class: 'btn add', onclick: () => { draft.groups.push({ id: uid(), name: '', tools: [] }); renderPop(); } }, '+ 카테고리 추가'));
@@ -389,6 +409,7 @@ async function saveSettings() {
     if (!name) return setMsg('카테고리명을 입력하세요.', true);
     const tools = [];
     for (const t of g.tools) {
+      if (t.type === 'divider') { tools.push({ id: t.id, type: 'divider' }); continue; }
       const tn = t.name.trim(); let u = t.url.trim();
       if (!tn) return setMsg(`'${name}'에 메뉴명이 비어 있는 도구가 있습니다.`, true);
       if (!/^https?:\/\//i.test(u)) u = 'https://' + u;
